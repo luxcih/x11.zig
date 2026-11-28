@@ -1,6 +1,7 @@
 //! A decoded X11 protocol error.
 
-const Endian = @import("std").builtin.Endian;
+const std = @import("std");
+const Endian = std.builtin.Endian;
 
 /// Describes an error reported by the X11 server.
 pub const X11Error = struct {
@@ -29,7 +30,7 @@ pub const X11Error = struct {
         if (bytes[0] != 0) return error.InvalidResponseType;
 
         const wire_sequence = @as(u16, @truncate(sequence));
-        if (@as(u16, std.mem.readInt(u16, bytes[2..4], byte_order)) != wire_sequence) {
+        if (std.mem.readInt(u16, bytes[2..4], byte_order) != wire_sequence) {
             return error.SequenceMismatch;
         }
 
@@ -42,8 +43,6 @@ pub const X11Error = struct {
         };
     }
 };
-
-const std = @import("std");
 
 test "decodes an X11 protocol error" {
     const bytes = [_]u8{

@@ -44,6 +44,12 @@ pub fn open(allocator: Allocator, io: Io, display: Display) !Client {
         .{ .byte_order = byte_order },
         &connection,
     );
+    errdefer {
+        var response = setup;
+        response.deinit();
+    }
+
+    if (setup.status != .success) return error.ConnectionSetupFailed;
 
     return .{
         .allocator = allocator,
@@ -64,6 +70,9 @@ pub fn open(allocator: Allocator, io: Io, display: Display) !Client {
 ///   successful reply;
 /// - `pub fn decodeError(allocator, bytes, sequence, byte_order) !Reply`:
 ///   converts a protocol error into the request-specific reply structure.
+///
+/// A reply that owns allocated data should provide its own `deinit()` method.
+/// The caller owns the returned reply and is responsible for calling it.
 ///
 /// Encoding completes before the connection writer is modified. The request
 /// is queued but not flushed.

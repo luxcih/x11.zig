@@ -123,10 +123,16 @@ pub fn wait(self: *Client, cookie: anytype) !@TypeOf(cookie).Reply {
     }
 
     const Request = @TypeOf(cookie).Request;
-    const response = try self._inbox.wait(
+    const response = self._inbox.wait(
         self.connection.reader(),
         cookie.sequence,
-    );
+    ) catch |err| switch (err) {
+        error.UnknownRequest => return err,
+        else => {
+            self._failed = true;
+            return err;
+        },
+    };
     defer self._inbox.release(response);
 
     return switch (response) {
@@ -154,7 +160,10 @@ pub fn wait(self: *Client, cookie: anytype) !@TypeOf(cookie).Reply {
 pub fn waitEvent(self: *Client) !Event {
     try self.ensureUsable();
 
-    const response = try self._inbox.waitEvent(self.connection.reader());
+    const response = self._inbox.waitEvent(self.connection.reader()) catch |err| {
+        self._failed = true;
+        return err;
+    };
     return switch (response) {
         .event => |event| event,
         .reply, .x11_error => unreachable,

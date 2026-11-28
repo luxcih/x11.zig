@@ -128,6 +128,11 @@ pub fn receive(self: *Inbox, reader: *Reader) !bool {
                     return false;
                 }
             }
+
+            if (!self.hasOutstanding(reply.sequence)) {
+                self.release(response);
+                return error.UnmatchedResponse;
+            }
         },
         .x11_error => |err| {
             if (self.firstSynchronization()) |sequence| {
@@ -136,6 +141,10 @@ pub fn receive(self: *Inbox, reader: *Reader) !bool {
                     self.release(response);
                     return error.SynchronizationFailed;
                 }
+            }
+
+            if (!self.hasOutstanding(err.sequence)) {
+                return error.UnmatchedResponse;
             }
         },
         .event => {},

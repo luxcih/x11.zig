@@ -485,3 +485,55 @@ test "synchronization reply is consumed internally" {
 
     try std.testing.expectEqual(@as(u64, 65534), response.reply.sequence);
 }
+
+test "waits for replies out of request order" {
+    const first = [_]u8{
+        1, 0, 1, 0,
+        0, 0, 0, 0,
+    } ++ ([_]u8{0} ** 24);
+    const second = [_]u8{
+        1, 0, 2, 0,
+        0, 0, 0, 0,
+    } ++ ([_]u8{0} ** 24);
+    const bytes = first ++ second;
+
+    var reader = Reader.fixed(&bytes);
+    var inbox = Inbox.init(std.testing.allocator, .little);
+    defer inbox.deinit();
+
+    try inbox.noteRequest(1);
+    try inbox.noteRequest(2);
+
+    try std.testing.expect(try inbox.receive(&reader));
+    try std.testing.expect(try inbox.receive(&reader));
+
+    const response_two = try inbox.wait(&reader, 2);
+    defer inbox.release(response_two);
+    try std.testing.expectEqual(@as(u64, 2), response_two.reply.sequence);
+
+    const response_one = try inbox.wait(&reader, 1);
+    defer inbox.release(response_one);
+    try std.testing.expectEqual(@as(u64, 1), response_one.reply.sequence);
+}
+
+test "classifies an X11 protocol error and associates its request" {
+    const bytes = [_]u8{
+        0, 3, 1, 0,
+        0x78, 0x56, 0x34, 0x12,
+        0xbc, 0x9a, 43,
+    } ++ ([_]u8{0} ** 21);
+
+    var reader = Reader.fixed(&bytes);
+    var inbox = Inbox.init(std.testing.allocator, .little);
+    defer inbox.deinit();
+
+    try inbox.noteRequest(1);
+    try std.testing.expect(try inbox.receive(&reader));
+
+    const response = try inbox.wait(&reader, 1);
+    defer inbox.release(response);
+
+    try std.testing.expect(response == .x11_error);
+    try std.testing.expectEqual(@as(u64, 1), response.x11_error.sequence);
+    try std.testing.expectEqual(@as(u8, 3), response.x11_error.bytes[1]);
+}

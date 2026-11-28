@@ -2,12 +2,11 @@
 
 /// Identifies a request and its associated reply type.
 ///
-/// The sequence number is an internal, monotonically increasing client
-/// sequence. It is not the 16-bit value transmitted by the X11 protocol.
+/// The cookie's integer representation is an internal client sequence. It is
+/// not the 16-bit value transmitted by the X11 protocol.
 pub fn Cookie(comptime RequestType: type, comptime ReplyType: type) type {
-    return struct {
-        /// Internal sequence number assigned to this request.
-        sequence: u64,
+    return enum(u64) {
+        _,
 
         /// Type of the request represented by this cookie.
         pub const Request = RequestType;
@@ -22,9 +21,9 @@ test "cookie retains its request and reply types" {
     const Reply = struct {};
 
     const RequestCookie = Cookie(Request, Reply);
-    const cookie: RequestCookie = .{ .sequence = 42 };
+    const cookie: RequestCookie = @enumFromInt(42);
 
-    try @import("std").testing.expectEqual(@as(u64, 42), cookie.sequence);
+    try @import("std").testing.expectEqual(@as(u64, 42), @intFromEnum(cookie));
     try @import("std").testing.expect(RequestCookie.Request == Request);
     try @import("std").testing.expect(RequestCookie.Reply == Reply);
 }

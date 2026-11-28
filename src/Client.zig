@@ -8,6 +8,7 @@ const Cookie = @import("Cookie.zig").Cookie;
 const Display = @import("Display.zig").Display;
 const Handshake = @import("Handshake.zig");
 const Inbox = @import("Inbox.zig");
+const GetInputFocus = @import("requests/GetInputFocus.zig").GetInputFocus;
 const X11Error = @import("X11Error.zig").X11Error;
 
 const Allocator = std.mem.Allocator;
@@ -196,11 +197,9 @@ fn synchronizeIfNeeded(self: *Client) !void {
     try self._inbox.noteSynchronization(sequence);
     self._next_sequence = next_sequence;
 
-    // GetInputFocus (opcode 43), one four-byte request.
-    const request_bytes = switch (self._byte_order) {
-        .little => [_]u8{ 43, 0, 1, 0 },
-        .big => [_]u8{ 43, 0, 0, 1 },
-    };
+    var request_bytes: [4]u8 = undefined;
+    var request_writer = Io.Writer.fixed(&request_bytes);
+    try GetInputFocus.encode(.{}, &request_writer, self._byte_order);
 
     self.connection.writer().writeAll(&request_bytes) catch |err| {
         self._failed = true;

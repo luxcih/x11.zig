@@ -391,6 +391,8 @@ test "reads a reply and associates its full sequence" {
     try std.testing.expect(response == .reply);
     try std.testing.expectEqual(@as(u64, 1), response.reply.sequence);
     try std.testing.expectEqual(@as(usize, 32), response.reply.bytes.len);
+    try std.testing.expect(inbox.take(1) == null);
+    try std.testing.expectError(error.UnknownRequest, inbox.wait(&reader, 1));
 }
 
 test "reads a GenericEvent with its trailing data" {
@@ -441,8 +443,9 @@ test "extends the wire sequence across 16-bit wraparound" {
     var inbox = Inbox.init(std.testing.allocator, .little);
     defer inbox.deinit();
 
-    inbox.last_request_sequence = 65536;
+    inbox.last_request_sequence = 65535;
     inbox.last_response_sequence = 65535;
+    try inbox.noteRequest(65536);
 
     try std.testing.expect(try inbox.receive(&reader));
 
@@ -467,6 +470,7 @@ test "synchronization reply is consumed internally" {
     var inbox = Inbox.init(std.testing.allocator, .little);
     defer inbox.deinit();
 
+    try inbox.noteRequest(65534);
     try inbox.noteSynchronization(65535);
     try inbox.noteRequest(65536);
 

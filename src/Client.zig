@@ -9,7 +9,6 @@ const Display = @import("Display.zig").Display;
 const Handshake = @import("Handshake.zig");
 const Inbox = @import("Inbox.zig");
 const GetInputFocus = @import("requests/GetInputFocus.zig").GetInputFocus;
-const X11Error = @import("X11Error.zig").X11Error;
 
 const Allocator = std.mem.Allocator;
 const Endian = std.builtin.Endian;
@@ -58,12 +57,13 @@ pub fn open(allocator: Allocator, io: Io, display: Display) !Client {
 /// Queues an X11 request and returns its typed cookie.
 ///
 /// A request type must provide:
-/// - `pub const Reply`: a tagged union with `success` and `x11_error`
-///   variants;
+/// - `pub const Reply`: the request-specific reply structure;
 /// - `pub fn encode(request, writer, byte_order) !void`: writes the complete
 ///   four-byte-aligned X11 request, including its protocol header;
 /// - `pub fn decodeReply(allocator, bytes, byte_order) !Reply`: decodes a
-///   successful reply into the `success` variant.
+///   successful reply;
+/// - `pub fn decodeError(allocator, bytes, sequence, byte_order) !Reply`:
+///   converts a protocol error into the request-specific reply structure.
 ///
 /// Encoding completes before the connection writer is modified. The request
 /// is queued but not flushed.
@@ -142,14 +142,11 @@ pub fn wait(self: *Client, cookie: anytype) !@TypeOf(cookie).Reply {
             reply.bytes,
             self._byte_order,
         ),
-        .x11_error => |err| @unionInit(
-            @TypeOf(cookie).Reply,
-            "x11_error",
-            try X11Error.decode(
-                err.bytes[0..],
-                err.sequence,
-                self._byte_order,
-            ),
+        .x11_error => |err| try Request.decodeError(
+            self.allocator,
+            err.bytes[0..],
+            err.sequence,
+            self._byte_order,
         ),
         .event => unreachable,
     };

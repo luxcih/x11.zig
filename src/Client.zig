@@ -101,7 +101,7 @@ pub fn send(
         return err;
     };
 
-    return .{ .sequence = sequence };
+    return @enumFromInt(sequence);
 }
 
 /// Flushes all queued requests to the X server.
@@ -118,14 +118,15 @@ pub fn flush(self: *Client) !void {
 pub fn wait(self: *Client, cookie: anytype) !@TypeOf(cookie).Reply {
     try self.ensureUsable();
 
-    if (cookie.sequence == 0 or cookie.sequence >= self._next_sequence) {
+    const sequence = @intFromEnum(cookie);
+    if (sequence == 0 or sequence >= self._next_sequence) {
         return error.InvalidCookie;
     }
 
     const Request = @TypeOf(cookie).Request;
     const response = self._inbox.wait(
         self.connection.reader(),
-        cookie.sequence,
+        sequence,
     ) catch |err| switch (err) {
         error.UnknownRequest => return err,
         else => {

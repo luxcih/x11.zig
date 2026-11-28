@@ -100,6 +100,6 @@ test "decodes GetInputFocus reply" {
     );
 
     try std.testing.expect(reply == .success);
-    try std.testing.expectEqual(RevertTo.parent, reply.success.revert_to);
+    try std.testing.expectEqual(GetInputFocus.RevertTo.parent, reply.success.revert_to);
     try std.testing.expectEqual(@as(u32, 0x12345678), reply.success.focus);
 }

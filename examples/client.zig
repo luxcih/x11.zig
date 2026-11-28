@@ -26,7 +26,7 @@ pub fn main(init: std.process.Init) !void {
             "Current input focus: 0x{x}\n",
             .{reply.focus.?},
         ),
-        .protocol_error => |*| std.debug.print(
+        .protocol_error => std.debug.print(
             "GetInputFocus failed with X11 error {}.\n",
             .{reply.protocol_error.?.code},
         ),

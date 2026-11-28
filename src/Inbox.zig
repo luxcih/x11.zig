@@ -566,3 +566,23 @@ test "classifies an X11 protocol error and associates its request" {
     try std.testing.expectEqual(@as(u64, 1), response.x11_error.sequence);
     try std.testing.expectEqual(@as(u8, 3), response.x11_error.bytes[1]);
 }
+
+test "rejects duplicate replies for one request" {
+    const reply = [_]u8{
+        1, 0, 1, 0,
+        0, 0, 0, 0,
+    } ++ ([_]u8{0} ** 24);
+    const bytes = reply ++ reply;
+
+    var reader = Reader.fixed(&bytes);
+    var inbox = Inbox.init(std.testing.allocator, .little);
+    defer inbox.deinit();
+
+    try inbox.noteRequest(1);
+    try std.testing.expect(try inbox.receive(&reader));
+    try std.testing.expectError(error.DuplicateResponse, inbox.receive(&reader));
+
+    const response = try inbox.wait(&reader, 1);
+    defer inbox.release(response);
+    try std.testing.expectEqual(@as(u64, 1), response.reply.sequence);
+}

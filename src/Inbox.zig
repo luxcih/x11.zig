@@ -16,6 +16,7 @@ allocator: Allocator,
 byte_order: Endian,
 
 responses: std.ArrayList(Response) = .empty,
+outstanding: std.ArrayList(u64) = .empty,
 synchronizations: std.ArrayList(u64) = .empty,
 
 last_request_sequence: u64 = 0,
@@ -151,6 +152,8 @@ pub fn receive(self: *Inbox, reader: *Reader) !bool {
 /// Unrelated replies and events remain queued in arrival order. The returned
 /// response's allocated storage must be released with `release`.
 pub fn wait(self: *Inbox, reader: *Reader, sequence: u64) !Response {
+    if (!self.hasOutstanding(sequence)) return error.UnknownRequest;
+
     while (true) {
         if (self.take(sequence)) |response| return response;
         _ = try self.receive(reader);
@@ -170,6 +173,8 @@ pub fn waitEvent(self: *Inbox, reader: *Reader) !Response {
 
 /// Removes a reply or X11 error for the given full sequence, if already queued.
 pub fn take(self: *Inbox, sequence: u64) ?Response {
+    const outstanding_index = self.findOutstanding(sequence) orelse return null;
+
     for (self.responses.items, 0..) |response, index| {
         const matches = switch (response) {
             .reply => |reply| reply.sequence == sequence,
@@ -177,7 +182,11 @@ pub fn take(self: *Inbox, sequence: u64) ?Response {
             .event => false,
         };
 
-        if (matches) return self.responses.orderedRemove(index);
+        if (matches) {
+            const removed = self.responses.orderedRemove(index);
+            _ = self.outstanding.orderedRemove(outstanding_index);
+            return removed;
+        }
     }
 
     return null;
@@ -201,6 +210,19 @@ pub fn release(self: *Inbox, response: Response) void {
         .x11_error => {},
         .event => |event| self.allocator.free(event.bytes),
     }
+}
+
+
+fn hasOutstanding(self: *const Inbox, sequence: u64) bool {
+    return self.findOutstanding(sequence) != null;
+}
+
+fn findOutstanding(self: *const Inbox, sequence: u64) ?usize {
+    for (self.outstanding.items, 0..) |candidate, index| {
+        if (candidate == sequence) return index;
+    }
+
+    return null;
 }
 
 fn validateNextRequest(self: *const Inbox, sequence: u64, synchronization: bool) !void {
@@ -292,17 +314,18 @@ fn readResponse(self: *Inbox, reader: *Reader) !Response {
 
     if (event_type < 2) return error.InvalidResponseType;
 
+    const bytes = if (event_type == 35)
+        try self.readVariableMessage(reader, header)
+    else
+        try self.copyHeader(header);
+    errdefer self.allocator.free(bytes);
+
     const sequence: ?u64 = if (event_type == 11)
         null
     else
         try self.extendSequence(
             std.mem.readInt(u16, header[2..4], self.byte_order),
         );
-
-    const bytes = if (event_type == 35)
-        try self.readVariableMessage(reader, header)
-    else
-        try self.copyHeader(header);
 
     return .{
         .event = .{

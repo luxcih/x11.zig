@@ -133,6 +133,10 @@ pub fn receive(self: *Inbox, reader: *Reader) !bool {
                 self.release(response);
                 return error.UnmatchedResponse;
             }
+            if (self.hasQueuedResult(reply.sequence)) {
+                self.release(response);
+                return error.DuplicateResponse;
+            }
         },
         .x11_error => |err| {
             if (self.firstSynchronization()) |sequence| {
@@ -145,6 +149,9 @@ pub fn receive(self: *Inbox, reader: *Reader) !bool {
 
             if (!self.hasOutstanding(err.sequence)) {
                 return error.UnmatchedResponse;
+            }
+            if (self.hasQueuedResult(err.sequence)) {
+                return error.DuplicateResponse;
             }
         },
         .event => {},
@@ -223,6 +230,19 @@ pub fn release(self: *Inbox, response: Response) void {
     }
 }
 
+
+
+fn hasQueuedResult(self: *const Inbox, sequence: u64) bool {
+    for (self.responses.items) |response| {
+        switch (response) {
+            .reply => |reply| if (reply.sequence == sequence) return true,
+            .x11_error => |err| if (err.sequence == sequence) return true,
+            .event => {},
+        }
+    }
+
+    return false;
+}
 
 fn hasOutstanding(self: *const Inbox, sequence: u64) bool {
     return self.findOutstanding(sequence) != null;

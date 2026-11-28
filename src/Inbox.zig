@@ -60,6 +60,9 @@ pub const Response = union(enum) {
     };
 };
 
+/// An event received from the X11 server.
+pub const Event = Response.Event;
+
 /// Creates an inbox for a connection using the given byte order.
 pub fn init(allocator: Allocator, byte_order: Endian) Inbox {
     return .{

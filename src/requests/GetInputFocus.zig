@@ -10,21 +10,23 @@ const Writer = std.Io.Writer;
 /// Requests the server's current input focus.
 pub const GetInputFocus = struct {
     /// Result returned by the server.
-    pub const Reply = union(enum) {
-        /// The request succeeded.
-        success: Success,
+    pub const Reply = struct {
+        /// Whether the request succeeded or produced an X11 protocol error.
+        status: Status,
 
-        /// The server rejected the request.
-        x11_error: X11Error,
-    };
-
-    /// Successful GetInputFocus reply data.
-    pub const Success = struct {
         /// Revert-to behavior associated with the current focus.
-        revert_to: RevertTo,
+        revert_to: ?RevertTo = null,
 
         /// Current focus window. Zero represents None.
-        focus: u32,
+        focus: ?u32 = null,
+
+        /// X11 protocol error, present when status is `.protocol_error`.
+        protocol_error: ?X11Error = null,
+
+        pub const Status = enum {
+            success,
+            protocol_error,
+        };
     };
 
     /// Revert-to behavior returned by the X server.
@@ -65,10 +67,26 @@ pub const GetInputFocus = struct {
         };
 
         return .{
-            .success = .{
-                .revert_to = revert_to,
-                .focus = std.mem.readInt(u32, bytes[8..12], byte_order),
-            },
+            .status = .success,
+            .revert_to = revert_to,
+            .focus = std.mem.readInt(u32, bytes[8..12], byte_order),
+        };
+    }
+
+    /// Converts a server error into this request's reply representation.
+    pub fn decodeError(
+        _: Allocator,
+        bytes: []const u8,
+        sequence: u64,
+        byte_order: Endian,
+    ) !Reply {
+        return .{
+            .status = .protocol_error,
+            .protocol_error = try X11Error.decode(
+                bytes,
+                sequence,
+                byte_order,
+            ),
         };
     }
 };
@@ -99,7 +117,31 @@ test "decodes GetInputFocus reply" {
         .little,
     );
 
-    try std.testing.expect(reply == .success);
-    try std.testing.expectEqual(GetInputFocus.RevertTo.parent, reply.success.revert_to);
-    try std.testing.expectEqual(@as(u32, 0x12345678), reply.success.focus);
+    try std.testing.expectEqual(GetInputFocus.Reply.Status.success, reply.status);
+    try std.testing.expectEqual(GetInputFocus.RevertTo.parent, reply.revert_to.?);
+    try std.testing.expectEqual(@as(u32, 0x12345678), reply.focus.?);
+    try std.testing.expect(reply.protocol_error == null);
+}
+
+test "decodes GetInputFocus protocol error" {
+    const bytes = [_]u8{
+        0, 3, 9, 0,
+        0x78, 0x56, 0x34, 0x12,
+        0xbc, 0x9a, 43,
+    } ++ ([_]u8{0} ** 21);
+
+    const reply = try GetInputFocus.decodeError(
+        std.testing.allocator,
+        &bytes,
+        9,
+        .little,
+    );
+
+    try std.testing.expectEqual(
+        GetInputFocus.Reply.Status.protocol_error,
+        reply.status,
+    );
+    try std.testing.expect(reply.revert_to == null);
+    try std.testing.expect(reply.focus == null);
+    try std.testing.expectEqual(@as(u8, 3), reply.protocol_error.?.code);
 }

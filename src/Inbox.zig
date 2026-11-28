@@ -79,6 +79,7 @@ pub fn deinit(self: *Inbox) void {
     }
 
     self.responses.deinit(self.allocator);
+    self.outstanding.deinit(self.allocator);
     self.synchronizations.deinit(self.allocator);
 }
 
@@ -89,6 +90,7 @@ pub fn deinit(self: *Inbox) void {
 /// `noteSynchronization` instead.
 pub fn noteRequest(self: *Inbox, sequence: u64) !void {
     try self.validateNextRequest(sequence, false);
+    try self.outstanding.append(self.allocator, sequence);
     self.last_request_sequence = sequence;
 }
 

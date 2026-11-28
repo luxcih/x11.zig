@@ -8,6 +8,7 @@ const Cookie = @import("Cookie.zig").Cookie;
 const Display = @import("Display.zig").Display;
 const Handshake = @import("Handshake.zig");
 const Inbox = @import("Inbox.zig");
+const X11Error = @import("X11Error.zig").X11Error;
 
 const Allocator = std.mem.Allocator;
 const Endian = std.builtin.Endian;
@@ -21,6 +22,12 @@ _inbox: Inbox,
 _byte_order: Endian,
 _next_sequence: u64 = 1,
 _failed: bool = false,
+
+/// A raw event as received from the X11 server.
+///
+/// The byte slice is owned by the caller and must be returned with
+/// `releaseEvent`.
+pub const Event = Inbox.Event;
 
 /// Opens and initializes an X11 client session.
 pub fn open(allocator: Allocator, io: Io, display: Display) !Client {
@@ -37,10 +44,6 @@ pub fn open(allocator: Allocator, io: Io, display: Display) !Client {
         .{ .byte_order = byte_order },
         &connection,
     );
-    errdefer {
-        var response = setup;
-        response.deinit();
-    }
 
     return .{
         .allocator = allocator,
@@ -54,20 +57,20 @@ pub fn open(allocator: Allocator, io: Io, display: Display) !Client {
 /// Queues an X11 request and returns its typed cookie.
 ///
 /// A request type must provide:
-/// - `pub const Reply`: its reply type;
+/// - `pub const Reply`: a tagged union with `success` and `x11_error`
+///   variants;
 /// - `pub fn encode(request, writer, byte_order) !void`: writes the complete
 ///   four-byte-aligned X11 request, including its protocol header;
-/// - `pub fn decodeReply(allocator, bytes, byte_order) !Reply`;
-/// - `pub fn decodeError(allocator, bytes, byte_order) !Reply`.
+/// - `pub fn decodeReply(allocator, bytes, byte_order) !Reply`: decodes a
+///   successful reply into the `success` variant.
 ///
-/// Encoding is completed before the connection writer is modified. The
-/// request is queued but not flushed.
+/// Encoding completes before the connection writer is modified. The request
+/// is queued but not flushed.
 pub fn send(
     self: *Client,
     request: anytype,
 ) !Cookie(@TypeOf(request), @TypeOf(request).Reply) {
     try self.ensureUsable();
-    try self.synchronizeIfNeeded();
 
     const Request = @TypeOf(request);
 
@@ -82,6 +85,8 @@ pub fn send(
     if (bytes.len < 4 or bytes.len % 4 != 0) {
         return error.InvalidRequestLength;
     }
+
+    try self.synchronizeIfNeeded();
 
     const sequence = self._next_sequence;
     const next_sequence = std.math.add(u64, sequence, 1) catch
@@ -129,13 +134,35 @@ pub fn wait(self: *Client, cookie: anytype) !@TypeOf(cookie).Reply {
             reply.bytes,
             self._byte_order,
         ),
-        .x11_error => |err| try Request.decodeError(
-            self.allocator,
-            err.bytes[0..],
-            self._byte_order,
+        .x11_error => |err| @unionInit(
+            @TypeOf(cookie).Reply,
+            "x11_error",
+            try X11Error.decode(
+                err.bytes[0..],
+                err.sequence,
+                self._byte_order,
+            ),
         ),
         .event => unreachable,
     };
+}
+
+/// Waits for the next event from the X11 server.
+///
+/// The returned event owns its byte buffer. Call `releaseEvent` when done.
+pub fn waitEvent(self: *Client) !Event {
+    try self.ensureUsable();
+
+    const response = try self._inbox.waitEvent(self.connection.reader());
+    return switch (response) {
+        .event => |event| event,
+        .reply, .x11_error => unreachable,
+    };
+}
+
+/// Releases an event returned by `waitEvent`.
+pub fn releaseEvent(self: *Client, event: Event) void {
+    self.allocator.free(event.bytes);
 }
 
 /// Sends a request, flushes it, and waits for its result.
@@ -167,13 +194,13 @@ fn synchronizeIfNeeded(self: *Client) !void {
         return error.SequenceExhausted;
 
     try self._inbox.noteSynchronization(sequence);
+    self._next_sequence = next_sequence;
 
+    // GetInputFocus (opcode 43), one four-byte request.
     const request_bytes = switch (self._byte_order) {
         .little => [_]u8{ 43, 0, 1, 0 },
         .big => [_]u8{ 43, 0, 0, 1 },
     };
-
-    self._next_sequence = next_sequence;
 
     self.connection.writer().writeAll(&request_bytes) catch |err| {
         self._failed = true;

@@ -14,6 +14,10 @@ const examples = [_]Example{
         .name = "handshake",
         .file = "handshake.zig",
     },
+    .{
+        .name = "client",
+        .file = "client.zig",
+    },
 };
 
 pub fn build(b: *std.Build) void {
